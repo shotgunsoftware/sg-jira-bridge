@@ -6,7 +6,7 @@
 #
 
 """
-Tests for the :class:`~sg_jira.jira_session.JiraSession` methods which read a
+Tests for the :mod:`~sg_jira.jira_automation_payload` functions which read a
 comment or a worklog back from Jira, shaped like a webhook payload.
 
 Jira Project Automation only sends the id of a comment or worklog. The Generic
@@ -21,12 +21,12 @@ from unittest import mock
 from jira import JIRAError
 from jira.resources import Comment, Worklog
 
-from sg_jira.jira_session import JiraSession
+from sg_jira import jira_automation_payload as payload
 
-# The two methods under test, with the Jira session method each one calls.
+# The two functions under test, with the Jira session method each one calls.
 LOADERS = (
-    ("comment", "comment_as_webhook_entity"),
-    ("worklog", "worklog_as_webhook_entity"),
+    ("comment", payload.comment_as_webhook_entity),
+    ("worklog", payload.worklog_as_webhook_entity),
 )
 
 
@@ -42,20 +42,20 @@ def jira_user(account_id, **attributes):
     )
 
 
-class TestJiraSessionWebhookEntities(unittest.TestCase):
+class TestWebhookEntities(unittest.TestCase):
     """Comments and worklogs read from Jira, shaped like webhook payloads."""
 
     def setUp(self):
         """Test setup."""
         super().setUp()
-        # Skip connecting to Jira: only the methods under test are used.
-        self.session = object.__new__(JiraSession)
+        # Only the ``comment`` and ``worklog`` methods of the session are used.
+        self.session = mock.Mock(spec=["comment", "worklog"])
 
     def patch_session(self, name, **kwargs):
         """Replace the ``name`` method of the Jira session for this test."""
-        patcher = mock.patch.object(JiraSession, name, create=True, **kwargs)
-        self.addCleanup(patcher.stop)
-        return patcher.start()
+        method = mock.Mock(**kwargs)
+        setattr(self.session, name, method)
+        return method
 
     # -------------------------------------------------------------------------------
     # Comments
@@ -78,7 +78,7 @@ class TestJiraSessionWebhookEntities(unittest.TestCase):
         )
         self.patch_session("comment", return_value=comment)
 
-        entity = self.session.comment_as_webhook_entity("KEY-1", "5001")
+        entity = payload.comment_as_webhook_entity(self.session, "KEY-1", "5001")
 
         self.assertEqual(
             entity,
@@ -96,7 +96,7 @@ class TestJiraSessionWebhookEntities(unittest.TestCase):
         comment = mock.Mock(id=5002, body="re", author=jira_user("a"), parentId="5001")
         self.patch_session("comment", return_value=comment)
 
-        entity = self.session.comment_as_webhook_entity("KEY-1", "5002")
+        entity = payload.comment_as_webhook_entity(self.session, "KEY-1", "5002")
 
         self.assertEqual(entity["parentId"], "5001")
 
@@ -107,7 +107,7 @@ class TestJiraSessionWebhookEntities(unittest.TestCase):
         )
         self.patch_session("comment", return_value=comment)
 
-        entity = self.session.comment_as_webhook_entity("KEY-1", "1")
+        entity = payload.comment_as_webhook_entity(self.session, "KEY-1", "1")
 
         self.assertNotIn("parentId", entity)
 
@@ -118,7 +118,7 @@ class TestJiraSessionWebhookEntities(unittest.TestCase):
         )
         self.patch_session("comment", return_value=comment)
 
-        entity = self.session.comment_as_webhook_entity("KEY-1", "1")
+        entity = payload.comment_as_webhook_entity(self.session, "KEY-1", "1")
 
         self.assertEqual(entity["updateAuthor"], entity["author"])
 
@@ -127,7 +127,7 @@ class TestJiraSessionWebhookEntities(unittest.TestCase):
         comment = mock.Mock(spec=["id", "author"], id=1, author=jira_user("a"))
         self.patch_session("comment", return_value=comment)
 
-        entity = self.session.comment_as_webhook_entity("KEY-1", "1")
+        entity = payload.comment_as_webhook_entity(self.session, "KEY-1", "1")
 
         self.assertEqual(entity["body"], "")
 
@@ -151,7 +151,7 @@ class TestJiraSessionWebhookEntities(unittest.TestCase):
         )
         self.patch_session("worklog", return_value=worklog)
 
-        entity = self.session.worklog_as_webhook_entity("KEY-1", "9001")
+        entity = payload.worklog_as_webhook_entity(self.session, "KEY-1", "9001")
 
         self.assertEqual(entity["id"], "9001")
         self.assertEqual(entity["issueId"], "10001")
@@ -179,7 +179,7 @@ class TestJiraSessionWebhookEntities(unittest.TestCase):
         )
         self.patch_session("worklog", return_value=worklog)
 
-        entity = self.session.worklog_as_webhook_entity("KEY-1", "9001")
+        entity = payload.worklog_as_webhook_entity(self.session, "KEY-1", "9001")
 
         self.assertEqual(entity["issueId"], "10001")
         self.assertEqual(entity["author"], {"accountId": "a", "displayName": "Ann"})
@@ -203,7 +203,7 @@ class TestJiraSessionWebhookEntities(unittest.TestCase):
         )
         self.patch_session("comment", return_value=comment)
 
-        entity = self.session.comment_as_webhook_entity("KEY-1", "5002")
+        entity = payload.comment_as_webhook_entity(self.session, "KEY-1", "5002")
 
         self.assertEqual(entity["parentId"], "5001")
         self.assertEqual(entity["body"], "a reply")
@@ -213,7 +213,7 @@ class TestJiraSessionWebhookEntities(unittest.TestCase):
         worklog = mock.Mock(spec=["id", "author"], id=9001, author=jira_user("a"))
         self.patch_session("worklog", return_value=worklog)
 
-        entity = self.session.worklog_as_webhook_entity("KEY-1", "9001")
+        entity = payload.worklog_as_webhook_entity(self.session, "KEY-1", "9001")
 
         self.assertEqual(entity["issueId"], "KEY-1")
 
@@ -239,7 +239,7 @@ class TestJiraSessionWebhookEntities(unittest.TestCase):
                     self.patch_session(kind, **outcome)
 
                     with self.assertRaisesRegex(ValueError, "was not found"):
-                        getattr(self.session, loader)("KEY-1", "1")
+                        loader(self.session, "KEY-1", "1")
 
     def test_as_webhook_entity_missing_resource_message_names_it(self):
         """Check that the error tells which resource and which Issue."""
@@ -248,7 +248,7 @@ class TestJiraSessionWebhookEntities(unittest.TestCase):
                 self.patch_session(kind, side_effect=JIRAError(status_code=404))
 
                 with self.assertRaises(ValueError) as ctx:
-                    getattr(self.session, loader)("KEY-1", "42")
+                    loader(self.session, "KEY-1", "42")
 
                 self.assertIn(kind.capitalize(), str(ctx.exception))
                 self.assertIn("'42'", str(ctx.exception))
@@ -267,7 +267,7 @@ class TestJiraSessionWebhookEntities(unittest.TestCase):
                     self.patch_session(kind, side_effect=JIRAError(status_code=status))
 
                     with self.assertRaises(JIRAError):
-                        getattr(self.session, loader)("KEY-1", "1")
+                        loader(self.session, "KEY-1", "1")
 
     # -------------------------------------------------------------------------------
     # Users
@@ -275,7 +275,7 @@ class TestJiraSessionWebhookEntities(unittest.TestCase):
 
     def test_jira_user_to_webhook_dict_none(self):
         """Check that a missing user gives an empty dict, and not an error."""
-        self.assertEqual(JiraSession._jira_user_to_webhook_dict(None), {})
+        self.assertEqual(payload._user_to_webhook_dict(None), {})
 
     def test_jira_user_to_webhook_dict_keeps_known_attributes_only(self):
         """
@@ -296,7 +296,7 @@ class TestJiraSessionWebhookEntities(unittest.TestCase):
         )
 
         self.assertEqual(
-            JiraSession._jira_user_to_webhook_dict(user),
+            payload._user_to_webhook_dict(user),
             {
                 "accountId": "a",
                 "name": "ann",
@@ -310,9 +310,7 @@ class TestJiraSessionWebhookEntities(unittest.TestCase):
         """Check that attributes the user does not have, or has empty, are left out."""
         user = jira_user("a", emailAddress="", displayName=None)
 
-        self.assertEqual(
-            JiraSession._jira_user_to_webhook_dict(user), {"accountId": "a"}
-        )
+        self.assertEqual(payload._user_to_webhook_dict(user), {"accountId": "a"})
 
 
 if __name__ == "__main__":

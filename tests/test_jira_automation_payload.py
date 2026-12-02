@@ -15,6 +15,7 @@ which send a normalized event through the Generic Syncer are in
 """
 
 import unittest
+from types import SimpleNamespace
 
 from jira import JIRAError
 
@@ -86,24 +87,20 @@ class FakeJira:
             return self.sync_field_id
         return None
 
-    def comment_as_webhook_entity(self, issue_key, comment_id):
-        """Return a comment, shaped like a webhook's ``comment`` block."""
+    def comment(self, issue_key, comment_id):
+        """Return a comment, as the Jira library does."""
         return self._load("comment", issue_key, comment_id, body="jira body")
 
-    def worklog_as_webhook_entity(self, issue_key, worklog_id):
-        """Return a worklog, shaped like a webhook's ``worklog`` block."""
+    def worklog(self, issue_key, worklog_id):
+        """Return a worklog, as the Jira library does."""
         return self._load("worklog", issue_key, worklog_id, issueId=ISSUE_ID)
 
     def _load(self, kind, issue_key, entity_id, **extra):
         self.loaded.append((kind, issue_key, entity_id))
         if self.entity_error:
             raise self.entity_error
-        return {
-            "id": str(entity_id),
-            "author": {"accountId": "human-1"},
-            "updateAuthor": {"accountId": "human-1"},
-            **extra,
-        }
+        user = SimpleNamespace(accountId="human-1")
+        return SimpleNamespace(id=entity_id, author=user, updateAuthor=user, **extra)
 
 
 def body(**overrides):
@@ -467,6 +464,14 @@ class TestAutomationIssuePartialSync(TestAutomationPayloadBase):
             items, [{"field": "IssueParentAssociation", "fieldId": "parent"}]
         )
 
+    def test_partial_sync_parent_change_named_without_field(self):
+        """Check that a change of parent needs no ``field`` from the rule."""
+        items = self.changelog_items({"fieldId": "parent"})
+
+        self.assertEqual(
+            items, [{"field": "IssueParentAssociation", "fieldId": "parent"}]
+        )
+
     def test_partial_sync_cleared_value_kept(self):
         """
         Check that empty and null values are kept as they are.
@@ -636,14 +641,6 @@ class TestAutomationEntityEvents(TestAutomationPayloadBase):
 
                 self.assertEqual(event["webhookEvent"], "comment_created")
 
-    def test_entity_id_not_a_string_or_integer_rejected(self):
-        """Check that an id which is neither a string nor an integer is refused."""
-        for entity_id in (["5001"], {"a": 1}, True, 1.5):
-            with self.subTest(entity_id=entity_id):
-                self.assert_rejected(
-                    self.entity_body(id=entity_id), "id must be a string or an integer"
-                )
-
     def test_entity_worklog_issue_id_is_numeric_for_every_action(self):
         """
         Check that a worklog always names its Issue by id, as a webhook does.
@@ -653,12 +650,11 @@ class TestAutomationEntityEvents(TestAutomationPayloadBase):
         Expected result:
         - the event has the numeric id of the Issue, created, updated or deleted
         """
-        self.jira.worklog_as_webhook_entity = lambda key, worklog_id: {
-            "id": str(worklog_id),
-            "issueId": key,
-            "author": {"accountId": "human-1"},
-            "updateAuthor": {"accountId": "human-1"},
-        }
+        self.jira.worklog = lambda key, worklog_id: SimpleNamespace(
+            id=worklog_id,
+            issueId=key,
+            author=SimpleNamespace(accountId="human-1"),
+        )
         for event_type in ("worklog_created", "worklog_updated", "worklog_deleted"):
             with self.subTest(event_type=event_type):
                 event = self.normalize(self.entity_body(event_type))

@@ -53,8 +53,6 @@ and :doc:`generic_syncer` guides first.
    * - FPTR project
      - Set the FPTR project's **Jira Key** field to the corresponding Jira
        project key.
-   * - Issue selected for syncing
-     - Set **Sync In FPTR** to ``True`` on the issues you want to sync.
    * - Comment and worklog mapping (optional)
      - Add ``Note`` (comments) and ``TimeLog`` (worklogs) entries to
        ``entity_mapping`` if you want to sync those changes. Enable
@@ -99,42 +97,42 @@ depend on the change you want to synchronize.
       * - Web request body
         - **Custom data**
 
-#. Copy the **Custom data** JSON for your chosen trigger from the next
-   section.
+   Replace ``<bridge-host>`` with the address of the bridge and
+   ``<settings_name>`` with its syncer settings name (``entities`` by default).
+   Leave ``{{issue.key}}`` unchanged. Jira replaces it with the issue key when
+   the rule runs. For example, if the bridge is available at
+   ``bridge.example.com`` and the Generic Syncer uses the default name, the web
+   request URL is:
+
+   .. code-block:: text
+
+      https://bridge.example.com/jira2sg/entities/issue/{{issue.key}}
+
+#. The rule needs a request body that tells the bridge what changed. Copy the
+   JSON for your trigger from the :ref:`Configure the triggers
+   <automation_configure_triggers>` section.
 #. Give the rule a descriptive name, then save and enable it.
 
-For example, if the bridge is available at ``bridge.example.com`` and your
-Generic Syncer is named ``entities``, the web request URL is:
 
-.. code-block:: text
-
-   https://bridge.example.com/jira2sg/entities/issue/{{issue.key}}
-
-Replace ``<bridge-host>`` with the address of the bridge and
-``<settings_name>`` with its syncer settings name (often ``entities``).
-Leave ``{{issue.key}}`` unchanged. Jira replaces it with the issue key when
-the rule runs.
-
-.. note::
-
-   The **Custom data** examples use Jira *smart values*, enclosed in double
-   braces (``{{...}}``). Do not replace them with fixed values.
-   ``{{initiator.accountId}}`` identifies the user who made the change and is
-   required for the bridge's loop protection.
-
+.. _automation_configure_triggers:
 
 Configure the triggers
 ----------------------
 
-Create only the rules required for your project. Jira rules normally have one
-trigger, so issue creation and update, for example, require separate rules.
+Create only the rules required for your project. Jira rules have one trigger,
+so each change you want to synchronize requires its own rule.
 
-Sync issues
-~~~~~~~~~~~
+The **Custom data** examples use Jira *smart values*, enclosed in double
+braces (``{{...}}``). Do not replace them with fixed values.
+``{{initiator.accountId}}`` identifies the user who made the change and is
+required for the bridge's loop protection.
 
-Use **Issue created** to sync new issues and **Issue updated** to sync changes
-to existing issues. Create a rule for each trigger you need. Both rules use
-the following JSON in **Custom data**:
+Sync new issues
+~~~~~~~~~~~~~~~
+
+Use the **Issue created** trigger so that an issue created with **Sync In FPTR**
+set to ``True`` is synchronized straight away. Use this JSON in
+**Custom data**:
 
 .. code-block:: json
 
@@ -145,30 +143,22 @@ the following JSON in **Custom data**:
      }
    }
 
-The bridge retrieves the Jira issue and synchronizes **all mapped fields**.
-This is the recommended setup for most projects and does not require changes
-to the automation rule when field mappings are updated.
+The bridge retrieves the Jira issue and synchronizes all mapped fields.
 
 .. figure:: _static/full_sync.png
-   :alt: Send web request action for full issue synchronization, showing the bridge URL, POST method, and Custom data payload.
+   :alt: Send web request action for issue synchronization, showing the bridge URL, POST method, and Custom data payload.
    :align: center
    :width: 75%
 
-   Send web request configuration for full issue synchronization.
-
-.. note::
-
-   Full sync updates all mapped fields, including fields that did not change
-   in Jira. If people also edit the same fields in FPTR, consider
-   :ref:`partial issue sync <advanced_partial_sync>` instead.
+   Send web request configuration for a new issue.
 
 
 Sync comments
 ~~~~~~~~~~~~~
 
-Create rules for the comment operations you want to synchronize. Depending on
-your Jira interface, the triggers may be named **All comments**,
-**Work item comment edited**, and **Work item comment deleted**.
+Create a rule for each comment operation you want to synchronize, using the
+**All comments**, **Work item comment edited**, and **Work item comment
+deleted** triggers.
 
 For each comment rule, use this **Custom data**:
 
@@ -208,20 +198,13 @@ For a comment that still exists, it retrieves the current data from Jira.
 
 .. note::
 
-   ``{{eventType}}`` must resolve to one of the event names in the table. If
-   your Jira rule does not provide the expected value, use a separate rule
-   for each operation and enter the corresponding value directly, for
-   example ``"event_type": "comment_deleted"``.
-
    The JSON property is named ``event_type``, not ``eventType``.
 
 
 Sync worklogs
 ~~~~~~~~~~~~~
 
-Use the **Work logged** trigger with **All worklog operations** if your Jira
-version offers it and supplies the event type. Otherwise, configure separate
-rules for worklog creation, updates, and deletion.
+Use the **Work logged** trigger with **All worklog operations**.
 
 Use this **Custom data**:
 
@@ -262,9 +245,6 @@ values from Jira.
 
 .. note::
 
-   If ``{{eventType}}`` is not resolved to a supported value, create one rule
-   per operation and use the literal value from the table.
-
    The payload can also include ``timeSpentSeconds``, ``timeSpent``, and
    ``comment`` as optional data for deleted worklogs. Here, ``comment`` means
    the worklog note, not a Jira issue comment. For comment deletions, an
@@ -275,19 +255,15 @@ values from Jira.
 
 .. _advanced_partial_sync:
 
-Sync individual issue fields (optional)
----------------------------------------
+Sync issue field changes
+~~~~~~~~~~~~~~~~~~~~~~~~
 
-By default, an issue rule synchronizes every mapped field. If you want to
-synchronize only the field that changed, use the **Field value changed**
-trigger instead of **Issue updated**.
+Use the **Field value changed** trigger to synchronize changes to existing
+issues. The bridge synchronizes only the field that changed.
 
-This is useful when the same field can be edited in both Jira and FPTR, or
-when an issue contains many mapped fields.
-
-#. Create a new rule with the **Field value changed** trigger.
-#. Choose the fields to watch. Make sure they are included in the bridge's
-   ``field_mapping``.
+#. Create a rule with the **Field value changed** trigger.
+#. Choose the fields to watch, including **Sync In FPTR**. Make sure the other
+   fields are included in the bridge's ``field_mapping``.
 #. Add the **Sync In FPTR = True** condition and the same **Send web request**
    settings described above.
 #. Paste the following JSON into **Custom data**:
@@ -300,9 +276,7 @@ when an issue contains many mapped fields.
           "accountId": "{{initiator.accountId}}"
         },
         "field_change": {
-          "fieldId": "{{fieldChange.fieldId}}",
-          "fromString": "{{fieldChange.fromString}}",
-          "toString": "{{fieldChange.toString}}"
+          "fieldId": "{{fieldChange.fieldId}}"
         }
       }
 
@@ -310,45 +284,21 @@ when an issue contains many mapped fields.
 
 ``fieldId`` identifies the changed Jira field. The bridge reads its current
 value from Jira and synchronizes it only if the field appears in
-``field_mapping``. You can also enter a fixed field ID, such as ``summary``,
-if a rule watches only one field.
-
-The optional ``field_change`` values ``fromString`` and ``toString``
-describe the previous and new values. They are not required for
-synchronization.
-
-The optional ``field`` is the name of the changed field, and defaults to
-``fieldId``. It matters for one change only: a change of **parent**. A site
-webhook names that change ``IssueParentAssociation``, and the bridge uses the
-name to sync the parent. For a rule which watches the parent, enter both values
-as fixed text:
-
-.. code-block:: json
-
-   "field_change": {
-     "fieldId": "parent",
-     "field": "IssueParentAssociation"
-   }
-
-The parent must be mapped in ``field_mapping`` to be synced.
+``field_mapping``. When **Sync In FPTR** is set to ``True`` on an existing
+issue, the bridge synchronizes all mapped fields.
 
 .. figure:: _static/field_sync.png
    :alt: Field value changed automation with selected Jira fields and the Send web request action.
    :align: center
    :width: 95%
 
-   Field value changed trigger for partial issue synchronization.
+   Field value changed trigger for issue field changes.
 
 .. warning::
 
-   Partial sync requires **Field value changed**. Do not use the
-   **Issue updated** trigger with ``{{fieldChange.fieldId}}`` because Jira
-   may not populate the field change smart value for that trigger.
-
-   Do not run an **Issue updated** full-sync rule alongside a
-   **Field value changed** rule for the same updates. Both rules would
-   process the same change. If necessary, use **Issue created** for full
-   initial sync and **Field value changed** for later updates.
+   Use **Field value changed** for field changes. Do not use the
+   **Issue updated** trigger with ``{{fieldChange.fieldId}}``, because Jira does
+   not populate that smart value for it.
 
 
 Test the configuration
@@ -357,18 +307,24 @@ Test the configuration
 After enabling a rule, confirm that Jira can send the request and that the
 bridge completes the sync.
 
-#. Open an issue in the linked Jira project and set **Sync In FPTR** to
-   ``True``.
-#. Make a change that matches the rule's trigger: update an issue, add a
-   comment, log time, or change a watched field.
+#. Open an issue in the linked Jira project. For a quick test, you can set
+   **Sync In FPTR** to ``True`` on an existing issue first. This is optional,
+   not a prerequisite: you can set it at any time, and new issues can also be
+   synced.
+#. Make a change that matches the rule's trigger: create an issue, add a
+   comment, log time, or change a watched field. The issue must have
+   **Sync In FPTR** set to ``True`` for the change to sync.
 #. Open the rule's **Audit log** in Jira Automation.
 #. Check that the rule ran and the web request returned **HTTP 200**.
 #. Check the bridge log and the associated entity in FPTR to confirm that
    the change was synchronized.
 
 Repeat the test for any other event types you enabled, including deletion
-when applicable. Also check that issues with **Sync In FPTR** set to
-``False`` are not synchronized.
+when applicable. Also check that:
+
+* Issues with **Sync In FPTR** set to ``False`` are not synchronized.
+* An item created in FPTR syncs to Jira without triggering a change that
+  comes back to FPTR.
 
 .. important::
 
@@ -399,22 +355,23 @@ that was processed.
    * - ``actor is required`` or ``actor.accountId is empty``
      - Include ``"actor": {"accountId": "{{initiator.accountId}}"}``.
        The rule must have a user initiator.
-   * - ``contains an unexpanded Jira smart value``
-     - Check the smart value and its trigger. For example,
-       ``{{comment.id}}`` is available in comment rules.
    * - ``has unexpected keys``
      - Compare the JSON with the examples above. Use ``event_type`` rather
-       than ``eventType``.
+       than ``eventType``. The error is returned to Jira and appears in the
+       rule's **Audit log**.
    * - ``Unsupported event_type``
-     - Check that ``{{eventType}}`` resolves to a supported event name. If
-       needed, configure a rule with a literal ``event_type`` value.
+     - The rule did not send a supported event name, usually because the
+       trigger does not provide ``{{eventType}}``. Check the trigger.
    * - Jira issue, comment, or worklog not found
-     - Check that the URL ends with ``{{issue.key}}``, the IDs are expanded,
-       and the bridge account can access the entity.
+     - Check that the URL ends with ``{{issue.key}}``, the smart values are
+       valid for the trigger (for example, ``{{comment.id}}`` is available in
+       comment rules), and the bridge account can access the entity.
    * - ``Note`` or ``TimeLog`` is not configured for syncing
      - Add the corresponding entry to ``entity_mapping``.
    * - Issue ``has not been flagged as synced``
-     - Set **Sync In FPTR** to ``True`` on the Jira issue.
+     - The issue is not flagged for syncing yet. Set **Sync In FPTR** to
+       ``True`` on the Jira issue at any time; changes made after that are
+       synced.
    * - Sync direction only allows FPTR to Jira
      - Configure ``sync_direction`` as ``both_way`` or ``jira_to_sg`` on the
        applicable mapping.
@@ -461,14 +418,11 @@ managed.
      - Triggers and conditions determine which changes are sent.
      - Event types and JQL determine which changes are sent.
    * - Issue field updates
-     - Full sync by default; optional field-level rules.
+     - A **Field value changed** rule sends the changed field.
      - Field-level changes are included in webhook events.
    * - Troubleshooting
      - Jira automation audit log and bridge log.
      - Webhook delivery details and bridge log.
-   * - Jira API requests
-     - The bridge retrieves the affected Jira data after each event.
-     - The webhook already includes event data.
 
 Project automation is a good choice when you administer individual projects
 or need conditions specific to a project. Site webhooks are simpler when a
@@ -477,10 +431,10 @@ Jira administrator manages synchronization for many projects.
 There are a few limitations to keep in mind:
 
 * **Issue deletion** is not supported by either method.
-* **Deleted comment replies** may remain in FPTR when project automation is
-  used. After Jira deletes a reply, the bridge may no longer be able to
-  identify its parent comment. Site webhook events contain the information
-  required to recognize deleted replies.
+* **Deleted comment replies** remain in FPTR when project automation is used.
+  After Jira deletes a reply, the bridge can no longer identify its parent
+  comment. Site webhook events contain the information required to recognize
+  deleted replies.
 
 
 Network access

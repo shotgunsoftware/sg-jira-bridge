@@ -11,6 +11,7 @@ import json
 import logging
 import os
 from io import BytesIO
+from types import SimpleNamespace
 from unittest import TestCase, mock
 
 from jira import JIRAError
@@ -400,10 +401,9 @@ class TestRouting(TestBase):
         - the syncer receives the comment as Jira has it
         """
         server = MockServer()
-        server.jira.comment_as_webhook_entity.return_value = {
-            "id": "5001",
-            "author": {"accountId": "human-1"},
-        }
+        server.jira.comment.return_value = SimpleNamespace(
+            id="5001", body="", author=SimpleNamespace(accountId="human-1")
+        )
 
         raw_response = self._post_automation(
             server,
@@ -419,7 +419,7 @@ class TestRouting(TestBase):
         (event,) = server.synced_events
         self.assertEqual(event["webhookEvent"], "comment_created")
         self.assertEqual(event["comment"]["author"], {"accountId": "human-1"})
-        server.jira.comment_as_webhook_entity.assert_called_once_with("KEY-1", "5001")
+        server.jira.comment.assert_called_once_with("KEY-1", "5001")
 
     def test_jira_route_automation_invalid_payload_rejected(
         self, mocked_finish, mocked_jira, mocked_sg
@@ -503,7 +503,7 @@ class TestRouting(TestBase):
     ):
         """Check that Jira failing while reading a comment is a 502 as well."""
         server = MockServer()
-        server.jira.comment_as_webhook_entity.side_effect = JIRAError(status_code=503)
+        server.jira.comment.side_effect = JIRAError(status_code=503)
 
         raw_response = self._post_automation(
             server,
@@ -516,31 +516,6 @@ class TestRouting(TestBase):
         )
 
         self.assertTrue(b"HTTP/1.1 502" in raw_response)
-        self.assertEqual(server.synced_events, [])
-
-    def test_jira_route_automation_id_wrong_type_rejected(
-        self, mocked_finish, mocked_jira, mocked_sg
-    ):
-        """
-        Check that an id which is neither a string nor an integer is a bad request.
-
-        Expected result:
-        - a 400, and not a 500
-        - nothing is synced
-        """
-        server = MockServer()
-
-        raw_response = self._post_automation(
-            server,
-            {
-                "source": "jira_project_automation",
-                "actor": {"accountId": "user-1"},
-                "event_type": "comment_created",
-                "id": ["1"],
-            },
-        )
-
-        self.assertTrue(b"HTTP/1.1 400" in raw_response)
         self.assertEqual(server.synced_events, [])
 
     def test_admin_route(self, mocked_finish, mocked_jira, mocked_sg):

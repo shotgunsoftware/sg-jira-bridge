@@ -226,21 +226,6 @@ class TestAutomationParity(handler_tests.TestEntitiesGenericHandler):
 
         self.assertFalse(self._sync(bridge, jira_issue, payload))
 
-    def test_automation_issue_event_identified_by_key_only(self, mocked_sg):
-        """
-        Check that the handler accepts an ``issue`` block which has no id.
-
-        Expected result:
-        - the Issue is found with its key and synced
-        """
-        bridge, jira_issue, _ = self._issue_with_task(mocked_sg)
-        event = self._mock_jira_event(jira_issue, mock_jira.ISSUE_UPDATED_PAYLOAD)
-        event["issue"] = {"key": jira_issue.key}
-
-        self.assertTrue(
-            bridge.sync_in_shotgun(self.HANDLER_NAME, "Issue", jira_issue.key, event)
-        )
-
     # -------------------------------------------------------------------------------
     # Comment
     # -------------------------------------------------------------------------------

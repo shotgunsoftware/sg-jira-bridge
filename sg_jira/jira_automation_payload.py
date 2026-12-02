@@ -56,6 +56,8 @@ _ENTITY_OPTIONAL_KEYS = {
     "comment": frozenset({"body"}),
     "worklog": frozenset({"comment", "timeSpentSeconds", "timeSpent"}),
 }
+# Name of the changelog item of a change of parent in a site webhook.
+_PARENT_FIELD_NAME = "IssueParentAssociation"
 _FIELD_CHANGE_KEYS = frozenset({"fieldId", "field", "fromString", "toString"})
 
 
@@ -242,7 +244,8 @@ def _field_change_item(field_change):
 
     The name of the field is kept too, as the handler routes on it for the changes
     which have no field id of their own: a change of parent is the field
-    ``IssueParentAssociation``. It defaults to the field id.
+    ``IssueParentAssociation``. It defaults to the field id, except for the
+    ``parent`` field, which defaults to ``IssueParentAssociation`` as in a webhook.
 
     :param field_change: The ``field_change`` value of the request body.
     :returns: A dictionary with the ``field`` and ``fieldId`` of the changed field.
@@ -259,7 +262,8 @@ def _field_change_item(field_change):
             'field_change.fieldId is required, e.g. "{{fieldChange.fieldId}}", '
             "or hard-code the field id in the rule."
         )
-    item = {"field": field_change.get("field") or field_id, "fieldId": field_id}
+    default_field = _PARENT_FIELD_NAME if field_id == "parent" else field_id
+    item = {"field": field_change.get("field") or default_field, "fieldId": field_id}
     # The syncer only needs the field; these mirror a webhook for traceability.
     for key in ("fromString", "toString"):
         if key in field_change:
@@ -292,11 +296,6 @@ def _entity_event(payload, event_type, issue_ref, jira):
         raise JiraAutomationPayloadError(
             f'{event_type} requires "id": "{{{{{kind}.id}}}}".'
         )
-    # Jira sends ids as strings, a rule may send a number.
-    if isinstance(entity_id, bool) or not isinstance(entity_id, (str, int)):
-        raise JiraAutomationPayloadError(
-            f"id must be a string or an integer, got {entity_id!r}."
-        )
     # What the rule sent is only a fallback: Jira is the source of truth.
     entity = {key: payload[key] for key in optional_keys if key in payload}
     entity["id"] = entity_id
@@ -322,11 +321,104 @@ def _load_entity(jira, kind, issue_key, entity_id):
     :returns: The ``comment`` or ``worklog`` block of the event.
     :raises JiraAutomationPayloadError: If Jira has no such comment or worklog.
     """
-    loader = getattr(jira, f"{kind}_as_webhook_entity")
     try:
-        return loader(issue_key, entity_id)
+        return _ENTITY_LOADERS[kind](jira, issue_key, entity_id)
     except ValueError as e:
         raise JiraAutomationPayloadError(str(e)) from e
+
+
+def comment_as_webhook_entity(jira, issue_key, comment_id):
+    """
+    Load a Comment and shape it like a Jira ``comment_*`` webhook payload.
+
+    :param jira: A :class:`~sg_jira.jira_session.JiraSession`.
+    :param str issue_key: Parent Issue key or id.
+    :param str comment_id: Comment id.
+    :returns: A ``comment`` object dict for :meth:`~handlers.SyncHandler.process_jira_event`.
+    :raises ValueError: if the Comment does not exist.
+    """
+    comment = _get_existing(jira.comment, "Comment", issue_key, comment_id)
+
+    entity = {
+        "id": str(comment.id),
+        # Reply sync reads the body of the comment from the event.
+        "body": getattr(comment, "body", ""),
+        "author": _user_to_webhook_dict(getattr(comment, "author", None)),
+        "updateAuthor": _user_to_webhook_dict(
+            getattr(comment, "updateAuthor", None) or getattr(comment, "author", None)
+        ),
+    }
+    parent_id = getattr(comment, "parentId", None)
+    if parent_id is not None:
+        entity["parentId"] = parent_id
+    return entity
+
+
+def worklog_as_webhook_entity(jira, issue_key, worklog_id):
+    """
+    Load a Worklog and shape it like a Jira ``worklog_*`` webhook payload.
+
+    :param jira: A :class:`~sg_jira.jira_session.JiraSession`.
+    :param str issue_key: Parent Issue key or id.
+    :param str worklog_id: Worklog id.
+    :returns: A ``worklog`` object dict for :meth:`~handlers.SyncHandler.process_jira_event`.
+    :raises ValueError: if the Worklog does not exist.
+    """
+    worklog = _get_existing(jira.worklog, "Worklog", issue_key, worklog_id)
+
+    # A worklog of the Jira library has the id of its Issue as ``issueId``.
+    issue_id = getattr(worklog, "issueId", None)
+    return {
+        "id": str(worklog.id),
+        "issueId": str(issue_id) if issue_id is not None else str(issue_key),
+        "author": _user_to_webhook_dict(getattr(worklog, "author", None)),
+        "updateAuthor": _user_to_webhook_dict(
+            getattr(worklog, "updateAuthor", None) or getattr(worklog, "author", None)
+        ),
+    }
+
+
+# Entity kind -> function which reads it from Jira, shaped like a webhook block.
+_ENTITY_LOADERS = {
+    "comment": comment_as_webhook_entity,
+    "worklog": worklog_as_webhook_entity,
+}
+
+
+def _user_to_webhook_dict(user):
+    """Build a minimal user dict like Jira webhook payloads."""
+    if not user:
+        return {}
+    data = {}
+    for attr in ("accountId", "name", "key", "emailAddress", "displayName"):
+        value = getattr(user, attr, None)
+        if value:
+            data[attr] = value
+    return data
+
+
+def _get_existing(getter, kind, issue_key, entity_id):
+    """
+    Call ``getter(issue_key, entity_id)`` and return the Jira resource.
+
+    The Jira library raises a 404 for a missing resource, some wrappers
+    return ``None``; both are reported the same way.
+
+    :param getter: A bound ``comment`` or ``worklog`` method.
+    :param str kind: Resource name used in the error message.
+    :raises ValueError: if the resource does not exist.
+    """
+    try:
+        resource = getter(issue_key, entity_id)
+    except JIRAError as e:
+        if e.status_code != 404:
+            raise
+        resource = None
+    if resource is None:
+        raise ValueError(
+            f"Jira {kind} {entity_id!r} was not found on Issue {issue_key!r}."
+        )
+    return resource
 
 
 def _check_keys(data, allowed, name="Automation body"):
