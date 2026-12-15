@@ -46,6 +46,19 @@ jobs:
       # Not a Toolkit component: no Qt wrapper, tk-toolchain or tk-core.
       toolkit: false
 
+      # The tk-ci-tools defaults minus Python 3.9, which is not supported here.
+      # The Qt wrapper is ignored because toolkit is false.
+      platforms:
+      - name: Python 3.10
+        python_version: '3.10'
+        qt_wrapper: PySide2==5.15.2.1
+      - name: Python 3.11
+        python_version: '3.11'
+        qt_wrapper: PySide6~=6.6.3
+      - name: Python 3.13
+        python_version: '3.13'
+        qt_wrapper: PySide6~=6.8.3
+
       pip_requirements:
       - --requirement=requirements.txt
       - --requirement=tests/requirements.txt
