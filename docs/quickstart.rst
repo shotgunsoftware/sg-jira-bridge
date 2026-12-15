@@ -7,7 +7,7 @@ The instructions below will help you get up and running quickly.
 
 Requirements
 ************
-- Python - supported versions: `3.9`, `3.10`, `3.11`, `3.13`
+- Python - supported versions: `3.11`, `3.12`, `3.13`, `3.14`, `3.15`
 - A Flow Production Tracking site
 - A Jira site
 
